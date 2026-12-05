@@ -10,10 +10,11 @@ local cam = Workspace.CurrentCamera
 if getgenv().MilkCleanup then pcall(getgenv().MilkCleanup) end
 
 local cfg = {
-	esp = true, aim = false, fov = 150, smooth = 0.3,
+	esp = true, aim = false, lock = false, fov = 150, smooth = 0.3,
 	part = "Head", teamCheck = false, tpOffset = 4,
 }
 local connections, espObjs, alive = {}, {}, true
+local lockTarget = nil
 local function track(c) table.insert(connections, c) return c end
 
 -- gui
@@ -40,7 +41,7 @@ st.Color = Color3.new(1, 1, 1)
 st.Thickness = 1
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(150, 190)
+frame.Size = UDim2.fromOffset(170, 304)
 frame.Position = UDim2.fromOffset(20, 80)
 frame.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
 frame.BorderSizePixel = 0
@@ -48,7 +49,7 @@ frame.Parent = gui
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 28)
+title.Size = UDim2.new(1, -34, 0, 28)
 title.BackgroundTransparency = 1
 title.Text = "milk"
 title.TextColor3 = Color3.new(1, 1, 1)
@@ -56,16 +57,49 @@ title.Font = Enum.Font.GothamBold
 title.TextSize = 14
 title.Parent = frame
 
+local openBtn = Instance.new("TextButton")
+openBtn.Size = UDim2.fromOffset(40, 40)
+openBtn.Position = frame.Position
+openBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+openBtn.TextColor3 = Color3.new(1, 1, 1)
+openBtn.Font = Enum.Font.GothamBold
+openBtn.TextSize = 16
+openBtn.Text = "m"
+openBtn.Visible = false
+openBtn.Parent = gui
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.fromOffset(24, 24)
+closeBtn.Position = UDim2.new(1, -28, 0, 2)
+closeBtn.BackgroundColor3 = Color3.fromRGB(150, 50, 50)
+closeBtn.TextColor3 = Color3.new(1, 1, 1)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 13
+closeBtn.Text = "X"
+closeBtn.Parent = frame
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+
+closeBtn.MouseButton1Click:Connect(function()
+	openBtn.Position = frame.Position
+	frame.Visible = false
+	openBtn.Visible = true
+end)
+openBtn.MouseButton1Click:Connect(function()
+	frame.Position = openBtn.Position
+	openBtn.Visible = false
+	frame.Visible = true
+end)
+
 local function makeBtn(text, y, cb)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, -16, 0, 32)
+	b.Size = UDim2.new(1, -16, 0, 30)
 	b.Position = UDim2.fromOffset(8, y)
 	b.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
 	b.TextColor3 = Color3.new(1, 1, 1)
 	b.Font = Enum.Font.Gotham
 	b.TextSize = 13
 	b.Text = text
-	b.AutoButtonColor = true
 	b.Parent = frame
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
 	b.MouseButton1Click:Connect(function() cb(b) end)
@@ -77,20 +111,35 @@ local function paint(b, on, name)
 	b.BackgroundColor3 = on and Color3.fromRGB(50, 120, 70) or Color3.fromRGB(40, 40, 46)
 end
 
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -16, 0, 16)
+status.Position = UDim2.fromOffset(8, 282)
+status.BackgroundTransparency = 1
+status.TextColor3 = Color3.fromRGB(170, 170, 170)
+status.Font = Enum.Font.Gotham
+status.TextSize = 11
+status.Text = ""
+status.TextXAlignment = Enum.TextXAlignment.Left
+status.Parent = frame
+local function setStatus(t) status.Text = t end
+
 -- drag
-local dragging, dragStart, startPos
-track(title.InputBegan:Connect(function(i)
-	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-		dragging, dragStart, startPos = true, i.Position, frame.Position
-		i.Changed:Connect(function()
-			if i.UserInputState == Enum.UserInputState.End then dragging = false end
-		end)
-	end
-end))
+local dragging, dragStart, startPos, dragTarget
+local function drag(handle, target)
+	track(handle.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging, dragStart, startPos, dragTarget = true, i.Position, target.Position, target
+			i.Changed:Connect(function()
+				if i.UserInputState == Enum.UserInputState.End then dragging = false end
+			end)
+		end
+	end))
+end
+drag(title, frame)
 track(UIS.InputChanged:Connect(function(i)
 	if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
 		local d = i.Position - dragStart
-		frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		dragTarget.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 	end
 end))
 
@@ -167,6 +216,15 @@ local function closestToCenter()
 	return best
 end
 
+local function tpTo(hrp)
+	local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+	if root and hrp then
+		root.CFrame = hrp.CFrame * CFrame.new(0, 0, cfg.tpOffset)
+		return true
+	end
+	return false
+end
+
 local function tpNearest()
 	local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
 	if not root then return end
@@ -177,19 +235,70 @@ local function tpNearest()
 			if d < bestD then best, bestD = o.hrp, d end
 		end
 	end
-	if best then root.CFrame = best.CFrame * CFrame.new(0, 0, cfg.tpOffset) end
+	if best and tpTo(best) then setStatus("tp: mais perto") else setStatus("nenhum alvo") end
+end
+
+local function findPlayer(q)
+	q = q:lower()
+	if q == "" then return nil end
+	local best
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= lp then
+			local n, d = p.Name:lower(), p.DisplayName:lower()
+			if n == q or d == q then return p end
+			if not best and (n:find(q, 1, true) or d:find(q, 1, true)) then best = p end
+		end
+	end
+	return best
 end
 
 -- buttons
 local espBtn = makeBtn("", 34, function(b) cfg.esp = not cfg.esp paint(b, cfg.esp, "esp") end)
 paint(espBtn, cfg.esp, "esp")
-local aimBtn = makeBtn("", 72, function(b)
+
+local function updateCircle() fovCircle.Visible = cfg.aim or cfg.lock end
+
+local aimBtn = makeBtn("", 68, function(b)
 	cfg.aim = not cfg.aim
-	fovCircle.Visible = cfg.aim
+	updateCircle()
 	paint(b, cfg.aim, "aim")
 end)
 paint(aimBtn, cfg.aim, "aim")
-makeBtn("tp mais perto", 110, function() tpNearest() end)
+
+local lockBtn = makeBtn("", 102, function(b)
+	cfg.lock = not cfg.lock
+	lockTarget = nil
+	updateCircle()
+	paint(b, cfg.lock, "lock")
+end)
+paint(lockBtn, cfg.lock, "lock")
+
+makeBtn("tp mais perto", 136, function() tpNearest() end)
+
+local nameBox = Instance.new("TextBox")
+nameBox.Size = UDim2.new(1, -16, 0, 28)
+nameBox.Position = UDim2.fromOffset(8, 172)
+nameBox.BackgroundColor3 = Color3.fromRGB(34, 34, 40)
+nameBox.TextColor3 = Color3.new(1, 1, 1)
+nameBox.PlaceholderText = "nome do jogador"
+nameBox.PlaceholderColor3 = Color3.fromRGB(120, 120, 120)
+nameBox.Font = Enum.Font.Gotham
+nameBox.TextSize = 13
+nameBox.Text = ""
+nameBox.ClearTextOnFocus = false
+nameBox.Parent = frame
+Instance.new("UICorner", nameBox).CornerRadius = UDim.new(0, 6)
+
+makeBtn("tp jogador", 204, function()
+	local p = findPlayer(nameBox.Text)
+	if not p then setStatus("jogador nao achado") return end
+	local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+	if hrp and tpTo(hrp) then
+		setStatus("tp: " .. p.Name)
+	else
+		setStatus("sem personagem")
+	end
+end)
 
 local function cleanup()
 	alive = false
@@ -199,7 +308,7 @@ local function cleanup()
 	getgenv().MilkCleanup = nil
 end
 getgenv().MilkCleanup = cleanup
-makeBtn("fechar", 148, function() cleanup() end)
+makeBtn("descarregar", 240, function() cleanup() end)
 
 -- loops
 task.spawn(function()
@@ -225,7 +334,14 @@ track(RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	if cfg.aim then
+	if cfg.lock then
+		if not lockTarget or not lockTarget.Parent or not isTarget(lockTarget.Parent) then
+			lockTarget = closestToCenter()
+		end
+		if lockTarget then
+			cam.CFrame = CFrame.new(cam.CFrame.Position, lockTarget.Position)
+		end
+	elseif cfg.aim then
 		local t = closestToCenter()
 		if t then
 			cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, t.Position), cfg.smooth)
