@@ -80,4 +80,155 @@ end
 -- drag
 local dragging, dragStart, startPos
 track(title.InputBegan:Connect(function(i)
-	if i.UserInputType == Enum.UserInputType.
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		dragging, dragStart, startPos = true, i.Position, frame.Position
+		i.Changed:Connect(function()
+			if i.UserInputState == Enum.UserInputState.End then dragging = false end
+		end)
+	end
+end))
+track(UIS.InputChanged:Connect(function(i)
+	if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		local d = i.Position - dragStart
+		frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	end
+end))
+
+-- targets
+local function isTarget(model)
+	if model == lp.Character then return false end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return false end
+	if not model:FindFirstChild("HumanoidRootPart") then return false end
+	if cfg.teamCheck then
+		local p = Players:GetPlayerFromCharacter(model)
+		if p and p.Team == lp.Team then return false end
+	end
+	return true
+end
+
+local function removeEsp(model)
+	local o = espObjs[model]
+	if o then
+		pcall(function() o.hl:Destroy() end)
+		pcall(function() o.bb:Destroy() end)
+		espObjs[model] = nil
+	end
+end
+
+local function addEsp(model)
+	if espObjs[model] then return end
+	local hrp = model:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+	local hl = Instance.new("Highlight")
+	hl.FillTransparency = 0.6
+	hl.FillColor = Color3.fromRGB(255, 60, 60)
+	hl.OutlineColor = Color3.new(1, 1, 1)
+	hl.Adornee = model
+	hl.Parent = model
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(120, 30)
+	bb.StudsOffset = Vector3.new(0, 3.5, 0)
+	bb.AlwaysOnTop = true
+	bb.Adornee = hrp
+	bb.Parent = model
+	local tl = Instance.new("TextLabel")
+	tl.Size = UDim2.fromScale(1, 1)
+	tl.BackgroundTransparency = 1
+	tl.TextColor3 = Color3.new(1, 1, 1)
+	tl.TextStrokeTransparency = 0
+	tl.TextSize = 13
+	tl.Font = Enum.Font.GothamBold
+	tl.Parent = bb
+	espObjs[model] = { hl = hl, bb = bb, tl = tl, hrp = hrp }
+end
+
+local function scan()
+	for _, d in ipairs(Workspace:GetDescendants()) do
+		if d:IsA("Humanoid") and d.Parent and d.Parent:IsA("Model") and isTarget(d.Parent) then
+			addEsp(d.Parent)
+		end
+	end
+end
+
+local function closestToCenter()
+	local c = cam.ViewportSize / 2
+	local best, bestD = nil, cfg.fov
+	for model in pairs(espObjs) do
+		if model.Parent and isTarget(model) then
+			local part = model:FindFirstChild(cfg.part) or model:FindFirstChild("HumanoidRootPart")
+			local sp, vis = cam:WorldToViewportPoint(part.Position)
+			if vis then
+				local d = (Vector2.new(sp.X, sp.Y) - c).Magnitude
+				if d < bestD then best, bestD = part, d end
+			end
+		end
+	end
+	return best
+end
+
+local function tpNearest()
+	local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+	local best, bestD = nil, math.huge
+	for model, o in pairs(espObjs) do
+		if model.Parent and isTarget(model) then
+			local d = (o.hrp.Position - root.Position).Magnitude
+			if d < bestD then best, bestD = o.hrp, d end
+		end
+	end
+	if best then root.CFrame = best.CFrame * CFrame.new(0, 0, cfg.tpOffset) end
+end
+
+-- buttons
+local espBtn = makeBtn("", 34, function(b) cfg.esp = not cfg.esp paint(b, cfg.esp, "esp") end)
+paint(espBtn, cfg.esp, "esp")
+local aimBtn = makeBtn("", 72, function(b)
+	cfg.aim = not cfg.aim
+	fovCircle.Visible = cfg.aim
+	paint(b, cfg.aim, "aim")
+end)
+paint(aimBtn, cfg.aim, "aim")
+makeBtn("tp mais perto", 110, function() tpNearest() end)
+
+local function cleanup()
+	alive = false
+	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
+	for m in pairs(espObjs) do removeEsp(m) end
+	pcall(function() gui:Destroy() end)
+	getgenv().MilkCleanup = nil
+end
+getgenv().MilkCleanup = cleanup
+makeBtn("fechar", 148, function() cleanup() end)
+
+-- loops
+task.spawn(function()
+	while alive do
+		pcall(scan)
+		task.wait(2)
+	end
+end)
+
+track(RunService.RenderStepped:Connect(function()
+	cam = Workspace.CurrentCamera
+	local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+
+	for model, o in pairs(espObjs) do
+		if not model.Parent or not isTarget(model) then
+			removeEsp(model)
+		else
+			o.hl.Enabled = cfg.esp
+			o.bb.Enabled = cfg.esp
+			if cfg.esp and root then
+				o.tl.Text = string.format("%s [%dm]", model.Name, (o.hrp.Position - root.Position).Magnitude)
+			end
+		end
+	end
+
+	if cfg.aim then
+		local t = closestToCenter()
+		if t then
+			cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, t.Position), cfg.smooth)
+		end
+	end
+end))
